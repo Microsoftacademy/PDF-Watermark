@@ -1,0 +1,400 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pro PDF Watermark Tool (Multi-Page View)</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&display=swap');
+        
+        body { font-family: 'Inter', sans-serif; background-color: #f3f4f6; }
+        
+        /* Scrollbars */
+        ::-webkit-scrollbar { width: 10px; height: 10px; }
+        ::-webkit-scrollbar-track { background: #e5e7eb; }
+        ::-webkit-scrollbar-thumb { background: #9ca3af; border-radius: 5px; border: 2px solid #e5e7eb; }
+        ::-webkit-scrollbar-thumb:hover { background: #6b7280; }
+        
+        input[type=range] { -webkit-appearance: none; width: 100%; background: transparent; }
+        input[type=range]::-webkit-slider-thumb {
+            -webkit-appearance: none; height: 16px; width: 16px; border-radius: 50%;
+            background: #3b82f6; cursor: pointer; margin-top: -6px; box-shadow: 0 1px 3px rgba(0,0,0,0.3);
+        }
+        input[type=range]::-webkit-slider-runnable-track {
+            width: 100%; height: 4px; cursor: pointer; background: #e5e7eb; border-radius: 2px;
+        }
+
+        .upload-zone { border: 2px dashed #d1d5db; transition: all 0.3s ease; }
+        .upload-zone:hover, .upload-zone.dragover { border-color: #3b82f6; background-color: #eff6ff; }
+
+        /* Canvas Styles */
+        canvas {
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
+            margin-bottom: 20px; /* Space between pages */
+            max-width: 100%;
+        }
+        
+        .loader {
+            border: 3px solid #f3f3f3; border-top: 3px solid #3b82f6; border-radius: 50%;
+            width: 24px; height: 24px; animation: spin 1s linear infinite; display: none;
+        }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+    </style>
+
+    <script src="https://unpkg.com/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.4.120/pdf.min.js"></script>
+</head>
+<body class="h-screen flex flex-col text-gray-700 overflow-hidden">
+
+    <!-- Header -->
+    <header class="bg-white border-b px-6 py-3 flex justify-between items-center shadow-sm z-20">
+        <div class="flex items-center gap-3">
+            <div class="bg-blue-600 text-white p-2 rounded-lg">
+                <i class="fa-solid fa-layer-group"></i>
+            </div>
+            <h1 class="text-lg font-semibold tracking-tight">PDF Watermark <span class="text-xs bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full ml-1">Multi-Page</span></h1>
+        </div>
+        <button id="downloadBtn" class="bg-blue-600 hover:bg-blue-700 text-white px-5 py-2 rounded-lg shadow transition-all flex items-center gap-2 opacity-50 cursor-not-allowed" disabled>
+            <i class="fa-solid fa-download"></i> <span>Download All Pages</span>
+        </button>
+    </header>
+
+    <!-- Main Content -->
+    <main class="flex-1 flex overflow-hidden">
+        
+        <!-- Sidebar Controls -->
+        <aside class="w-80 bg-white border-r flex flex-col overflow-y-auto z-10 shadow-lg flex-shrink-0">
+            <div class="p-5 space-y-6">
+                
+                <!-- File Upload -->
+                <div class="relative">
+                    <input type="file" id="fileInput" accept="application/pdf" class="hidden">
+                    <label for="fileInput" id="dropZone" class="upload-zone block w-full p-6 rounded-xl text-center cursor-pointer">
+                        <i class="fa-solid fa-file-pdf text-3xl text-gray-400 mb-2"></i>
+                        <p class="text-sm font-medium text-gray-600">Select PDF File</p>
+                        <p class="text-xs text-gray-400 mt-1 truncate px-2" id="fileName">No file selected</p>
+                    </label>
+                </div>
+
+                <hr class="border-gray-100">
+
+                <!-- Watermark Text -->
+                <div>
+                    <label class="text-xs font-bold text-gray-500 uppercase tracking-wider mb-2 block">Text</label>
+                    <input type="text" id="wmText" value="CONFIDENTIAL" class="w-full bg-gray-50 border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all">
+                </div>
+
+                <!-- Settings -->
+                <div class="space-y-5">
+                    <div class="flex gap-3">
+                        <div class="flex-1">
+                            <label class="text-xs font-bold text-gray-500 uppercase tracking-wider mb-2 block">Color</label>
+                            <div class="flex items-center gap-2 border border-gray-200 p-1 rounded-lg bg-gray-50">
+                                <input type="color" id="wmColor" value="#ef4444" class="w-8 h-8 rounded cursor-pointer border-none bg-transparent">
+                                <span class="text-xs text-gray-500 font-mono" id="colorHex">#EF4444</span>
+                            </div>
+                        </div>
+                        <div class="flex-1">
+                             <label class="text-xs font-bold text-gray-500 uppercase tracking-wider mb-2 block">Type</label>
+                             <select id="wmStyle" class="w-full bg-gray-50 border border-gray-200 rounded-lg px-2 py-2.5 text-xs focus:outline-none">
+                                 <option value="center">Center</option>
+                                 <option value="grid">Full Grid</option>
+                             </select>
+                        </div>
+                    </div>
+
+                    <!-- Sliders -->
+                    <div>
+                        <div class="flex justify-between mb-1">
+                            <label class="text-xs text-gray-500 font-medium">Size</label>
+                            <span class="text-xs text-blue-600 font-bold" id="sizeVal">50</span>
+                        </div>
+                        <input type="range" id="wmSize" min="10" max="200" value="50">
+                    </div>
+
+                    <div>
+                        <div class="flex justify-between mb-1">
+                            <label class="text-xs text-gray-500 font-medium">Opacity</label>
+                            <span class="text-xs text-blue-600 font-bold" id="opacityVal">0.5</span>
+                        </div>
+                        <input type="range" id="wmOpacity" min="0.1" max="1" step="0.1" value="0.5">
+                    </div>
+
+                    <div>
+                        <div class="flex justify-between mb-1">
+                            <label class="text-xs text-gray-500 font-medium">Rotation</label>
+                            <span class="text-xs text-blue-600 font-bold" id="rotateVal">45°</span>
+                        </div>
+                        <input type="range" id="wmRotate" min="-90" max="90" value="45">
+                    </div>
+                </div>
+            </div>
+            
+            <div class="mt-auto p-3 bg-gray-50 border-t text-center">
+                 <span id="pageCountBadge" class="text-xs font-semibold text-gray-500 hidden">Pages: 0</span>
+            </div>
+        </aside>
+
+        <!-- Preview Area -->
+        <section class="flex-1 bg-gray-200 relative overflow-hidden flex flex-col">
+            
+            <!-- Loading Overlay -->
+            <div id="loadingOverlay" class="absolute inset-0 bg-white/70 z-50 flex flex-col items-center justify-center hidden backdrop-blur-sm">
+                <div class="loader mb-2"></div>
+                <p class="text-xs text-gray-500 font-medium">Rendering Pages...</p>
+            </div>
+
+            <!-- Scrollable Pages Container -->
+            <div class="flex-1 overflow-y-auto overflow-x-hidden p-8" id="mainScrollArea">
+                
+                <!-- Placeholder -->
+                <div id="emptyState" class="h-full flex flex-col items-center justify-center">
+                    <div class="bg-white p-6 rounded-full inline-block shadow-sm mb-4">
+                        <i class="fa-regular fa-images text-4xl text-gray-300"></i>
+                    </div>
+                    <h3 class="text-lg font-medium text-gray-600">Preview Area</h3>
+                    <p class="text-sm text-gray-400">All pages will appear here</p>
+                </div>
+
+                <!-- Pages Wrapper -->
+                <div id="pagesWrapper" class="flex flex-col items-center w-full hidden">
+                    <!-- Canvases will be injected here via JS -->
+                </div>
+
+            </div>
+        </section>
+
+    </main>
+
+    <script>
+        pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.4.120/pdf.worker.min.js';
+        const { PDFDocument, rgb, degrees, StandardFonts } = PDFLib;
+
+        // Elements
+        const elements = {
+            fileInput: document.getElementById('fileInput'),
+            dropZone: document.getElementById('dropZone'),
+            downloadBtn: document.getElementById('downloadBtn'),
+            emptyState: document.getElementById('emptyState'),
+            pagesWrapper: document.getElementById('pagesWrapper'),
+            mainScrollArea: document.getElementById('mainScrollArea'),
+            loadingOverlay: document.getElementById('loadingOverlay'),
+            fileName: document.getElementById('fileName'),
+            pageCountBadge: document.getElementById('pageCountBadge')
+        };
+
+        const inputs = {
+            text: document.getElementById('wmText'),
+            color: document.getElementById('wmColor'),
+            style: document.getElementById('wmStyle'),
+            size: document.getElementById('wmSize'),
+            opacity: document.getElementById('wmOpacity'),
+            rotate: document.getElementById('wmRotate')
+        };
+
+        const displayVals = {
+            size: document.getElementById('sizeVal'),
+            opacity: document.getElementById('opacityVal'),
+            rotate: document.getElementById('rotateVal'),
+            hex: document.getElementById('colorHex')
+        };
+
+        let currentFileBytes = null;
+        let updateTimeout = null;
+
+        // --- Event Listeners ---
+        elements.dropZone.addEventListener('dragover', (e) => { e.preventDefault(); elements.dropZone.classList.add('dragover'); });
+        elements.dropZone.addEventListener('dragleave', () => elements.dropZone.classList.remove('dragover'));
+        elements.dropZone.addEventListener('drop', (e) => {
+            e.preventDefault();
+            elements.dropZone.classList.remove('dragover');
+            if (e.dataTransfer.files.length) handleFile(e.dataTransfer.files[0]);
+        });
+        elements.fileInput.addEventListener('change', (e) => {
+            if (e.target.files.length) handleFile(e.target.files[0]);
+        });
+
+        Object.values(inputs).forEach(input => {
+            input.addEventListener('input', () => {
+                updateDisplayVals();
+                triggerUpdate();
+            });
+        });
+
+        // Resize: Just re-render to fit width
+        window.addEventListener('resize', () => {
+           triggerUpdate();
+        });
+
+        elements.downloadBtn.addEventListener('click', downloadPDF);
+
+        // --- Core Functions ---
+
+        function updateDisplayVals() {
+            displayVals.size.innerText = inputs.size.value;
+            displayVals.opacity.innerText = inputs.opacity.value;
+            displayVals.rotate.innerText = inputs.rotate.value + '°';
+            displayVals.hex.innerText = inputs.color.value.toUpperCase();
+        }
+
+        async function handleFile(file) {
+            if (file.type !== 'application/pdf') return alert('Only PDF files are allowed.');
+            
+            elements.fileName.innerText = file.name;
+            currentFileBytes = await file.arrayBuffer();
+            
+            elements.emptyState.classList.add('hidden');
+            elements.pagesWrapper.classList.remove('hidden');
+            elements.downloadBtn.disabled = false;
+            elements.downloadBtn.classList.remove('opacity-50', 'cursor-not-allowed');
+
+            triggerUpdate();
+        }
+
+        function triggerUpdate() {
+            if (!currentFileBytes) return;
+            clearTimeout(updateTimeout);
+            elements.loadingOverlay.classList.remove('hidden');
+            
+            // Small delay to allow UI to show loader
+            updateTimeout = setTimeout(() => {
+                updatePreview();
+            }, 300);
+        }
+
+        const hexToRgb = (hex) => {
+            const result = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex);
+            return result ? {
+                r: parseInt(result[1], 16) / 255,
+                g: parseInt(result[2], 16) / 255,
+                b: parseInt(result[3], 16) / 255
+            } : { r: 0, g: 0, b: 0 };
+        }
+
+        async function applyWatermark(pdfDoc) {
+            const font = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
+            const pages = pdfDoc.getPages();
+            const text = inputs.text.value || "Watermark";
+            const size = parseInt(inputs.size.value);
+            const colorObj = hexToRgb(inputs.color.value);
+            const color = rgb(colorObj.r, colorObj.g, colorObj.b);
+            const opacity = parseFloat(inputs.opacity.value);
+            const rotateAngle = parseInt(inputs.rotate.value);
+            const style = inputs.style.value;
+
+            // Apply to ALL pages
+            pages.forEach(page => {
+                const { width, height } = page.getSize();
+                const textWidth = font.widthOfTextAtSize(text, size);
+                const textHeight = font.heightAtSize(size);
+
+                if (style === 'center') {
+                    page.drawText(text, {
+                        x: width / 2 - textWidth / 2,
+                        y: height / 2 - textHeight / 2,
+                        size, font, color, opacity,
+                        rotate: degrees(rotateAngle),
+                        xCentered: true, yCentered: true 
+                    });
+                } else {
+                    const gap = 150; 
+                    for (let x = -width; x < width * 2; x += (textWidth + gap)) {
+                        for (let y = -height; y < height * 2; y += (textHeight + gap)) {
+                             page.drawText(text, {
+                                x, y, size, font, color, opacity,
+                                rotate: degrees(rotateAngle)
+                            });
+                        }
+                    }
+                }
+            });
+        }
+
+        async function updatePreview() {
+            try {
+                // 1. Process Watermark with PDF-Lib
+                const pdfDoc = await PDFDocument.load(currentFileBytes);
+                await applyWatermark(pdfDoc);
+                const pdfBytes = await pdfDoc.save();
+
+                // 2. Load Processed PDF into PDF.js
+                const loadingTask = pdfjsLib.getDocument({data: pdfBytes});
+                const pdf = await loadingTask.promise;
+
+                // Update Page Count Badge
+                elements.pageCountBadge.innerText = `Pages: ${pdf.numPages}`;
+                elements.pageCountBadge.classList.remove('hidden');
+
+                // 3. Clear existing canvases
+                elements.pagesWrapper.innerHTML = '';
+
+                // Calculate Scale based on container width
+                // We grab the first page to estimate scale for all
+                const page1 = await pdf.getPage(1);
+                const viewportRaw = page1.getViewport({scale: 1});
+                const containerWidth = elements.mainScrollArea.clientWidth - 60; // Padding consideration
+                const scale = Math.min(containerWidth / viewportRaw.width, 1.5); // Max zoom 1.5x
+
+                // 4. Loop through ALL pages and render
+                for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
+                    
+                    // Create Canvas Element
+                    const canvas = document.createElement('canvas');
+                    canvas.id = `page-${pageNum}`;
+                    elements.pagesWrapper.appendChild(canvas);
+
+                    // Render Page
+                    await renderPage(pdf, pageNum, canvas, scale);
+                }
+
+            } catch (err) {
+                console.error(err);
+                alert("Error rendering preview. Check console.");
+            } finally {
+                elements.loadingOverlay.classList.add('hidden');
+            }
+        }
+
+        async function renderPage(pdf, pageNumber, canvas, scale) {
+            const page = await pdf.getPage(pageNumber);
+            const viewport = page.getViewport({scale: scale});
+
+            canvas.height = viewport.height;
+            canvas.width = viewport.width;
+
+            const renderContext = {
+                canvasContext: canvas.getContext('2d'),
+                viewport: viewport
+            };
+
+            await page.render(renderContext).promise;
+        }
+
+        async function downloadPDF() {
+            if (!currentFileBytes) return;
+            const btnOriginalHTML = elements.downloadBtn.innerHTML;
+            elements.downloadBtn.innerHTML = `<div class="loader inline-block w-4 h-4 border-2 border-white border-t-transparent"></div> Processing...`;
+            elements.downloadBtn.disabled = true;
+
+            try {
+                const pdfDoc = await PDFDocument.load(currentFileBytes);
+                await applyWatermark(pdfDoc);
+                const pdfBytes = await pdfDoc.save();
+                const blob = new Blob([pdfBytes], { type: 'application/pdf' });
+                const link = document.createElement('a');
+                link.href = URL.createObjectURL(blob);
+                link.download = `watermarked_${elements.fileName.innerText}`;
+                link.click();
+            } catch (error) {
+                alert('Error processing PDF');
+            } finally {
+                elements.downloadBtn.innerHTML = btnOriginalHTML;
+                elements.downloadBtn.disabled = false;
+            }
+        }
+    </script>
+</body>
+</html>
